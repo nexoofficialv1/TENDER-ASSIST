@@ -119,22 +119,22 @@ jobs:
 
       - name: Rename outputs
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk TENDER-ASSIST-v0.7.0.apk
-          cp build/app/outputs/bundle/release/app-release.aab TENDER-ASSIST-v0.7.0.aab
-          sha256sum TENDER-ASSIST-v0.7.0.apk TENDER-ASSIST-v0.7.0.aab > SHA256SUMS.txt
+          cp build/app/outputs/flutter-apk/app-release.apk TENDER-ASSIST-v0.7.1.apk
+          cp build/app/outputs/bundle/release/app-release.aab TENDER-ASSIST-v0.7.1.aab
+          sha256sum TENDER-ASSIST-v0.7.1.apk TENDER-ASSIST-v0.7.1.aab > SHA256SUMS.txt
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TENDER-ASSIST-APK
-          path: TENDER-ASSIST-v0.7.0.apk
+          path: TENDER-ASSIST-v0.7.1.apk
           retention-days: 14
 
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: TENDER-ASSIST-AAB
-          path: TENDER-ASSIST-v0.7.0.aab
+          path: TENDER-ASSIST-v0.7.1.aab
           retention-days: 14
 
       - name: Upload checksums

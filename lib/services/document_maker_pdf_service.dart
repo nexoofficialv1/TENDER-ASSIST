@@ -146,6 +146,7 @@ class DocumentMakerPdfService {
       'file_name': saved.fileName,
       'local_uri': saved.uri ?? saved.path,
       'local_path': saved.path,
+      'bytes': bytes,
     };
   }
 

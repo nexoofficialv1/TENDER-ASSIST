@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../main.dart';
 import '../services/document_maker_pdf_service.dart';
 import '../theme.dart';
 import 'company_branding_screen.dart';
 import 'company_profile_screen.dart';
+import 'generated_pdf_preview_screen.dart';
 
 class DocumentMakerScreen extends StatefulWidget {
   const DocumentMakerScreen({super.key});
@@ -361,17 +361,11 @@ class _InvoiceMakerScreenState extends State<InvoiceMakerScreen> {
   }
 
   Future<void> _openResult(Map<String, dynamic> result) async {
-    final raw = result['local_uri']?.toString() ??
-        result['local_path']?.toString();
-    if (raw == null || raw.isEmpty) return;
-
-    final uri = raw.startsWith('content://') || raw.startsWith('file://')
-        ? Uri.tryParse(raw)
-        : Uri.file(raw);
-
-    if (uri != null) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    await showGeneratedPdfPreview(
+      context,
+      result,
+      title: 'Invoice Preview',
+    );
   }
 
   Future<void> _generate() async {
@@ -750,22 +744,11 @@ class _LetterMakerScreenState extends State<LetterMakerScreen> {
         SnackBar(content: Text('$_title saved to phone.')),
       );
 
-      final raw = result['local_uri']?.toString() ??
-          result['local_path']?.toString();
-
-      if (raw != null && raw.isNotEmpty) {
-        final uri =
-            raw.startsWith('content://') || raw.startsWith('file://')
-                ? Uri.tryParse(raw)
-                : Uri.file(raw);
-
-        if (uri != null) {
-          await launchUrl(
-            uri,
-            mode: LaunchMode.externalApplication,
-          );
-        }
-      }
+      await showGeneratedPdfPreview(
+        context,
+        result,
+        title: '$_title Preview',
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
