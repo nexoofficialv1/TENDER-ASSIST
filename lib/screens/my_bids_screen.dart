@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../theme.dart';
+import 'bid_document_screen.dart';
 
 class MyBidsScreen extends StatefulWidget {
   const MyBidsScreen({super.key});
@@ -219,6 +220,19 @@ class _BidSequenceScreenState extends State<BidSequenceScreen> {
               color: TenderColors.teal,
               fontWeight: FontWeight.w900,
             ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => BidDocumentCenterScreen(
+                  workspaceId: widget.workspaceId,
+                  title: widget.title,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.folder_copy_outlined),
+            label: const Text('View / Generate Bid Documents'),
           ),
           const SizedBox(height: 16),
           if (_loading)
