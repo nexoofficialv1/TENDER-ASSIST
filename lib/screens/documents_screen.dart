@@ -131,6 +131,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       return;
     }
 
+    final fileSize = await picked.length();
+
     final user = supabase.auth.currentUser;
     if (user == null) return;
 
@@ -154,7 +156,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           'original_name': picked.name,
           'storage_path': storagePath,
           'mime_type': _mime(picked.name),
-          'file_size_bytes': picked.size,
+          'file_size_bytes': fileSize,
           'verification_status': 'pending',
         });
       } catch (e) {
