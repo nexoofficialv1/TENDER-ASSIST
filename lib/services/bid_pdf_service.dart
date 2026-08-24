@@ -69,7 +69,7 @@ class BidPdfService {
                 children: [
                   pw.Text(
                     (company['legal_name'] ?? 'Company').toString(),
-                    style: pw.TextStyle(
+                    style: const pw.TextStyle(
                       fontSize: 18,
                       fontWeight: pw.FontWeight.bold,
                     ),
@@ -120,7 +120,7 @@ class BidPdfService {
         build: (_) => [
           pw.Text(
             documentTitle,
-            style: pw.TextStyle(
+            style: const pw.TextStyle(
               fontSize: 15,
               fontWeight: pw.FontWeight.bold,
             ),

@@ -420,6 +420,10 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               ),
             ),
             const SizedBox(height: 5),
+            if (_loading) ...[
+              const LinearProgressIndicator(minHeight: 3),
+              const SizedBox(height: 8),
+            ],
             Text(
               _companyId == null
                   ? 'Company profile required.'
