@@ -115,14 +115,12 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       if (_companyId == null) return;
     }
 
-    final result = await FilePicker.pickFiles(
-      allowMultiple: false,
+    final picked = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
     );
-    if (result == null || result.files.isEmpty) return;
+    if (picked == null) return;
 
-    final picked = result.files.single;
     final localPath = picked.path;
     if (localPath == null) {
       if (mounted) {
