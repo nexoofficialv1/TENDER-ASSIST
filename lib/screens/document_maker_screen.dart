@@ -1112,14 +1112,14 @@ class _CreatedDocumentsHistoryScreenState
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading
-            ? const ListView(
+            ? ListView(
                 children: [
                   SizedBox(height: 220),
                   Center(child: CircularProgressIndicator()),
                 ],
               )
             : _documents.isEmpty
-                ? const ListView(
+                ? ListView(
                     padding: EdgeInsets.all(24),
                     children: [
                       SizedBox(height: 120),
