@@ -5,6 +5,7 @@ import '../main.dart';
 import '../theme.dart';
 import 'company_profile_screen.dart';
 import 'eligibility_screen.dart';
+import 'document_maker_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, this.onOpenTab});
@@ -150,6 +151,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               title: 'Bid Sequence',
               subtitle: 'Technical + financial bid preparation steps',
               onTap: () => widget.onOpenTab?.call(3),
+            ),
+            _RoadmapTile(
+              icon: Icons.edit_document,
+              title: 'Document Maker',
+              subtitle: 'Invoice, Bid Letter, Certificate, Declaration',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const DocumentMakerScreen(),
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             OutlinedButton(

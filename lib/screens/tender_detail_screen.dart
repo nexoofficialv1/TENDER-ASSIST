@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -36,6 +37,96 @@ class _TenderDetailScreenState extends State<TenderDetailScreen> {
         await supabase.from('companies').select('id,legal_name').limit(1);
     if (rows.isEmpty) return null;
     return Map<String, dynamic>.from(rows.first);
+  }
+
+
+  Future<void> _openExactOfficialTender() async {
+    try {
+      final row = await supabase
+          .from('tenders')
+          .select('raw_metadata,official_url,organisation,department')
+          .eq('id', tender.id)
+          .single();
+
+      final rawMetadata = row['raw_metadata'] is Map
+          ? Map<String, dynamic>.from(row['raw_metadata'] as Map)
+          : <String, dynamic>{};
+
+      final referenceNo = rawMetadata['reference_no']?.toString();
+      final fallbackUrl =
+          row['official_url']?.toString() ?? tender.officialUrl;
+
+      final response = await supabase.functions.invoke(
+        'resolve-official-tender-v1',
+        body: {
+          'reference_no': referenceNo,
+          'title': tender.title,
+          'official_url': fallbackUrl,
+          'organisation':
+              row['organisation']?.toString() ??
+              row['department']?.toString() ??
+              tender.organisation ??
+              tender.department,
+        },
+      );
+
+      final data = response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : <String, dynamic>{};
+
+      final directUrl = data['direct_url']?.toString();
+
+      if (data['resolved'] == true &&
+          directUrl != null &&
+          directUrl.isNotEmpty) {
+        final uri = Uri.tryParse(directUrl);
+        if (uri != null) {
+          await launchUrl(
+            uri,
+            mode: LaunchMode.externalApplication,
+          );
+          return;
+        }
+      }
+
+      if (referenceNo != null && referenceNo.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: referenceNo));
+      }
+
+      final fallback =
+          data['fallback_url']?.toString() ?? fallbackUrl;
+
+      if (fallback != null && fallback.isNotEmpty) {
+        final uri = Uri.tryParse(fallback);
+        if (uri != null) {
+          await launchUrl(
+            uri,
+            mode: LaunchMode.externalApplication,
+          );
+        }
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text(
+            referenceNo == null || referenceNo.isEmpty
+                ? 'Exact official tender link is not available right now.'
+                : 'Fresh exact link was unavailable. Tender Reference No. copied for official portal search.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not open exact official tender: $e'),
+        ),
+      );
+    }
   }
 
   Future<void> _checkEligibility() async {
@@ -290,19 +381,9 @@ class _TenderDetailScreenState extends State<TenderDetailScreen> {
           ),
           const SizedBox(height: 16),
           FilledButton.icon(
-            onPressed: tender.officialUrl == null
-                ? null
-                : () async {
-                    final uri = Uri.tryParse(tender.officialUrl!);
-                    if (uri != null) {
-                      await launchUrl(
-                        uri,
-                        mode: LaunchMode.externalApplication,
-                      );
-                    }
-                  },
+            onPressed: _openExactOfficialTender,
             icon: const Icon(Icons.open_in_new),
-            label: const Text('Open Official Tender'),
+            label: const Text('Open Exact Official Tender'),
           ),
         ],
       ),

@@ -7,6 +7,7 @@ import '../widgets/metric_card.dart';
 import '../widgets/tender_card.dart';
 import 'tender_detail_screen.dart';
 import 'eligibility_screen.dart';
+import 'document_maker_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key, this.onOpenTab});
@@ -105,6 +106,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _RadarCard(active: tenders.length),
                 const SizedBox(height: 18),
                 _EligibilitySetupCard(onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EligibilityScreen()))),
+                const SizedBox(height: 14),
+                _DocumentMakerCard(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const DocumentMakerScreen(),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 22),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -210,6 +219,64 @@ class _EligibilitySetupCard extends StatelessWidget {
         ],
       ),
     ),
+    );
+  }
+}
+
+
+class _DocumentMakerCard extends StatelessWidget {
+  const _DocumentMakerCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF7EA),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFF1D9A9)),
+        ),
+        child: const Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: Color(0xFFFFE6B6),
+              foregroundColor: TenderColors.orange,
+              child: Icon(Icons.edit_document),
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Document Maker',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      color: TenderColors.navy,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Invoice • Bid Letter • Certificate • Declaration',
+                    style: TextStyle(
+                      color: TenderColors.muted,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right),
+          ],
+        ),
+      ),
     );
   }
 }

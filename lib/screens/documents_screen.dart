@@ -9,6 +9,7 @@ import 'company_branding_screen.dart';
 import 'company_data_entry_screen.dart';
 import 'company_profile_screen.dart';
 import 'document_detail_screen.dart';
+import 'document_maker_screen.dart';
 
 class DocumentsScreen extends StatefulWidget {
   const DocumentsScreen({
@@ -506,6 +507,20 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               ],
             ),
 
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: _companyId == null
+                  ? null
+                  : () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const DocumentMakerScreen(),
+                        ),
+                      ),
+              icon: const Icon(Icons.edit_document),
+              label: const Text(
+                'Create Invoice / Bid Letter / Certificate',
+              ),
+            ),
             const SizedBox(height: 16),
             ...DocumentsScreen.docs.map(_card),
           ],
