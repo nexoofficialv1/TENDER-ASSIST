@@ -48,13 +48,16 @@ class _TenderDetailScreenState extends State<TenderDetailScreen> {
     }
 
     var company = await _myCompany();
+    if (!mounted) return;
+
     if (company == null) {
       final created = await Navigator.of(context).push<bool>(
         MaterialPageRoute(builder: (_) => const CompanyProfileScreen()),
       );
-      if (created != true) return;
+      if (!mounted || created != true) return;
+
       company = await _myCompany();
-      if (company == null) return;
+      if (!mounted || company == null) return;
     }
 
     setState(() => _checking = true);
