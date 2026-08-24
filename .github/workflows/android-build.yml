@@ -10,15 +10,17 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -29,27 +31,79 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Install Android API 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" >/dev/null || true
+
       - name: Generate Android platform safely
         run: |
           rm -rf /tmp/tender_assist_bootstrap
           flutter create /tmp/tender_assist_bootstrap --platforms=android --org com.astratech --project-name tender_assist
+          rm -rf ./android
           cp -R /tmp/tender_assist_bootstrap/android ./android
           cp /tmp/tender_assist_bootstrap/.metadata ./.metadata
 
-      - name: Configure Android manifest
+      - name: Configure Android app for API 36
         run: |
           python3 - <<'PY2'
           from pathlib import Path
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          s = p.read_text()
+          import re
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          s = manifest.read_text()
           if 'android.permission.INTERNET' not in s:
               s = s.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">', '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <uses-permission android:name="android.permission.INTERNET" />')
           s = s.replace('android:label="tender_assist"', 'android:label="Tender Assist"')
-          p.write_text(s)
+          manifest.write_text(s)
+
+          kts = Path('android/app/build.gradle.kts')
+          if kts.exists():
+              t = kts.read_text()
+              t = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', t)
+              kts.write_text(t)
+
+          groovy = Path('android/app/build.gradle')
+          if groovy.exists():
+              t = groovy.read_text()
+              t = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', t)
+              t = re.sub(r'compileSdk\s+flutter\.compileSdkVersion', 'compileSdk 36', t)
+              groovy.write_text(t)
+
+          gp = Path('android/gradle.properties')
+          g = gp.read_text() if gp.exists() else ''
+          if 'org.gradle.vfs.watch=false' not in g:
+              g += '\norg.gradle.vfs.watch=false\n'
+          gp.write_text(g)
           PY2
 
       - name: Dependencies
         run: flutter pub get
+
+      - name: Normalize file_picker plugin compileSdk
+        run: |
+          python3 - <<'PY3'
+          from pathlib import Path
+          import re
+          root = Path.home() / '.pub-cache' / 'hosted' / 'pub.dev'
+          candidates = list(root.glob('file_picker-*/android/build.gradle')) + list(root.glob('file_picker-*/android/build.gradle.kts'))
+          if not candidates:
+              print('No file_picker Android Gradle file found; continuing.')
+          for p in candidates:
+              s = p.read_text(); old = s
+              if p.name.endswith('.kts'):
+                  s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
+                  s = re.sub(r'compileSdkVersion\s*\(\s*\d+\s*\)', 'compileSdkVersion(36)', s)
+              else:
+                  s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 36', s)
+                  s = re.sub(r'compileSdk\s+\d+', 'compileSdk 36', s)
+                  s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
+              if s != old:
+                  p.write_text(s)
+                  print(f'Patched compileSdk -> 36: {p}')
+              else:
+                  print(f'No compileSdk patch required: {p}')
+          PY3
 
       - name: Analyze
         run: flutter analyze
@@ -65,19 +119,27 @@ jobs:
 
       - name: Rename outputs
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk TENDER-ASSIST-v0.2.0.apk
-          cp build/app/outputs/bundle/release/app-release.aab TENDER-ASSIST-v0.2.0.aab
+          cp build/app/outputs/flutter-apk/app-release.apk TENDER-ASSIST-v0.2.1.apk
+          cp build/app/outputs/bundle/release/app-release.aab TENDER-ASSIST-v0.2.1.aab
+          sha256sum TENDER-ASSIST-v0.2.1.apk TENDER-ASSIST-v0.2.1.aab > SHA256SUMS.txt
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TENDER-ASSIST-APK
-          path: TENDER-ASSIST-v0.2.0.apk
+          path: TENDER-ASSIST-v0.2.1.apk
           retention-days: 14
 
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: TENDER-ASSIST-AAB
-          path: TENDER-ASSIST-v0.2.0.aab
+          path: TENDER-ASSIST-v0.2.1.aab
+          retention-days: 14
+
+      - name: Upload checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENDER-ASSIST-SHA256
+          path: SHA256SUMS.txt
           retention-days: 14
