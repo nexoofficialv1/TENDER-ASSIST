@@ -1113,15 +1113,15 @@ class _CreatedDocumentsHistoryScreenState
         onRefresh: _load,
         child: _loading
             ? ListView(
-                children: [
+                children: const [
                   SizedBox(height: 220),
                   Center(child: CircularProgressIndicator()),
                 ],
               )
             : _documents.isEmpty
                 ? ListView(
-                    padding: EdgeInsets.all(24),
-                    children: [
+                    padding: const EdgeInsets.all(24),
+                    children: const [
                       SizedBox(height: 120),
                       Icon(
                         Icons.folder_open_outlined,
