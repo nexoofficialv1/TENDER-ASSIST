@@ -6,9 +6,12 @@ import '../theme.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/tender_card.dart';
 import 'tender_detail_screen.dart';
+import 'eligibility_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.onOpenTab});
+
+  final ValueChanged<int>? onOpenTab;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -59,7 +62,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         children: [
                           Image.asset('assets/brand/tender_assist_logo.png', width: 150, height: 62, fit: BoxFit.contain),
                           const Spacer(),
-                          IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_none_rounded)),
+                          IconButton(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tender reminders will appear here.'))), icon: const Icon(Icons.notifications_none_rounded)),
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -71,9 +74,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      const TextField(
+                      TextField(
                         readOnly: true,
-                        decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search tenders by keyword, department...'),
+                        onTap: () => widget.onOpenTab?.call(1),
+                        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search tenders by keyword, department...'),
                       ),
                     ],
                   ),
@@ -85,22 +89,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     scrollDirection: Axis.horizontal,
                     children: [
-                      MetricCard(icon: Icons.location_on_outlined, value: '${tenders.length}', label: 'Nearby\nTenders', color: TenderColors.blue),
+                      MetricCard(icon: Icons.location_on_outlined, value: '${tenders.length}', label: 'Nearby\nTenders', color: TenderColors.blue, onTap: () => widget.onOpenTab?.call(1)),
                       const SizedBox(width: 10),
-                      const MetricCard(icon: Icons.auto_awesome, value: '0', label: 'Eligible\nfor You', color: TenderColors.teal),
+                      MetricCard(icon: Icons.auto_awesome, value: '0', label: 'Eligible\nfor You', color: TenderColors.teal, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EligibilityScreen()))),
                       const SizedBox(width: 10),
-                      MetricCard(icon: Icons.schedule, value: '$closingSoon', label: 'Closing\nSoon', color: TenderColors.orange),
+                      MetricCard(icon: Icons.schedule, value: '$closingSoon', label: 'Closing\nSoon', color: TenderColors.orange, onTap: () => widget.onOpenTab?.call(1)),
                       const SizedBox(width: 10),
-                      const MetricCard(icon: Icons.assignment_outlined, value: '0', label: 'My\nBids', color: Color(0xFF5B58D9)),
+                      MetricCard(icon: Icons.assignment_outlined, value: '0', label: 'My\nBids', color: const Color(0xFF5B58D9), onTap: () => widget.onOpenTab?.call(3)),
                       const SizedBox(width: 10),
-                      const MetricCard(icon: Icons.folder_copy_outlined, value: '0%', label: 'Document\nReadiness', color: Color(0xFF20B77E)),
+                      MetricCard(icon: Icons.folder_copy_outlined, value: '0%', label: 'Document\nReadiness', color: const Color(0xFF20B77E), onTap: () => widget.onOpenTab?.call(2)),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
                 _RadarCard(active: tenders.length),
                 const SizedBox(height: 18),
-                const _EligibilitySetupCard(),
+                _EligibilitySetupCard(onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EligibilityScreen()))),
                 const SizedBox(height: 22),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -108,7 +112,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     children: [
                       const Text('Live Tenders', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
                       const Spacer(),
-                      TextButton(onPressed: () {}, child: const Text('View all')),
+                      TextButton(onPressed: () => widget.onOpenTab?.call(1), child: const Text('View all')),
                     ],
                   ),
                 ),
@@ -181,11 +185,15 @@ class _RadarCard extends StatelessWidget {
 }
 
 class _EligibilitySetupCard extends StatelessWidget {
-  const _EligibilitySetupCard();
+  const _EligibilitySetupCard({required this.onTap});
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -201,6 +209,7 @@ class _EligibilitySetupCard extends StatelessWidget {
           Text('Company profile ও documents verify হওয়ার পর Tender Assist eligible tender গুলো আলাদা করে mark করবে এবং missing documents জানাবে.', style: TextStyle(height: 1.45, color: TenderColors.muted)),
         ],
       ),
+    ),
     );
   }
 }
