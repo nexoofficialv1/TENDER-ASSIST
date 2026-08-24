@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../main.dart';
 import '../services/document_maker_pdf_service.dart';
+import '../services/created_document_service.dart';
 import '../theme.dart';
 import 'company_branding_screen.dart';
 import 'company_profile_screen.dart';
@@ -144,6 +145,32 @@ class _DocumentMakerScreenState extends State<DocumentMakerScreen> {
                     ),
                   ),
                 const SizedBox(height: 18),
+                Card(
+                  color: const Color(0xFFEFF7FF),
+                  child: ListTile(
+                    enabled: company != null,
+                    onTap: company == null
+                        ? null
+                        : () => _openMaker(
+                              CreatedDocumentsHistoryScreen(
+                                company: company,
+                              ),
+                            ),
+                    leading: const Icon(
+                      Icons.history_rounded,
+                      color: TenderColors.blue,
+                    ),
+                    title: const Text(
+                      'My Created Documents',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    subtitle: const Text(
+                      'Saved invoices, bid letters, certificates and covering letters. Reopen and edit anytime.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 _MakerCard(
                   icon: Icons.receipt_long_outlined,
                   title: 'Create Invoice',
@@ -310,9 +337,11 @@ class InvoiceMakerScreen extends StatefulWidget {
   const InvoiceMakerScreen({
     super.key,
     required this.company,
+    this.existing,
   });
 
   final Map<String, dynamic> company;
+  final Map<String, dynamic>? existing;
 
   @override
   State<InvoiceMakerScreen> createState() => _InvoiceMakerScreenState();
@@ -320,6 +349,8 @@ class InvoiceMakerScreen extends StatefulWidget {
 
 class _InvoiceMakerScreenState extends State<InvoiceMakerScreen> {
   final _service = DocumentMakerPdfService();
+  final _history = CreatedDocumentService();
+  String? _recordId;
 
   final _invoiceNo = TextEditingController(
     text: 'INV-${DateFormat('yyyyMMdd-HHmm').format(DateTime.now())}',
@@ -335,6 +366,57 @@ class _InvoiceMakerScreenState extends State<InvoiceMakerScreen> {
 
   DateTime _invoiceDate = DateTime.now();
   bool _generating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hydrateExisting();
+  }
+
+  void _hydrateExisting() {
+    final existing = widget.existing;
+    if (existing == null) return;
+
+    _recordId = existing['id']?.toString();
+
+    final data = existing['source_data'] is Map
+        ? Map<String, dynamic>.from(existing['source_data'] as Map)
+        : <String, dynamic>{};
+
+    _invoiceNo.text =
+        data['invoice_no']?.toString() ?? _invoiceNo.text;
+    _billedTo.text = data['billed_to']?.toString() ?? '';
+    _address.text = data['billing_address']?.toString() ?? '';
+    _poNo.text = data['po_no']?.toString() ?? '';
+    _notes.text = data['notes']?.toString() ?? '';
+
+    final parsedDate = DateTime.tryParse(
+      data['invoice_date']?.toString() ?? '',
+    );
+    if (parsedDate != null) _invoiceDate = parsedDate;
+
+    final rawItems = data['items'];
+    if (rawItems is List && rawItems.isNotEmpty) {
+      for (final item in _items) {
+        item.dispose();
+      }
+      _items.clear();
+
+      for (final raw in rawItems.whereType<Map>()) {
+        final map = Map<String, dynamic>.from(raw);
+        final controller = _InvoiceItemController();
+        controller.description.text =
+            map['description']?.toString() ?? '';
+        controller.quantity.text =
+            map['quantity']?.toString() ?? '1';
+        controller.rate.text =
+            map['rate']?.toString() ?? '';
+        controller.gst.text =
+            map['gst_percent']?.toString() ?? '18';
+        _items.add(controller);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -425,10 +507,35 @@ class _InvoiceMakerScreenState extends State<InvoiceMakerScreen> {
         notes: _notes.text.trim(),
       );
 
+      _recordId = await _history.saveGenerated(
+        existingId: _recordId,
+        companyId: widget.company['id'].toString(),
+        documentType: 'invoice',
+        title: 'Invoice ${_invoiceNo.text.trim()}',
+        sourceData: {
+          'invoice_no': _invoiceNo.text.trim(),
+          'invoice_date': _invoiceDate.toIso8601String(),
+          'billed_to': _billedTo.text.trim(),
+          'billing_address': _address.text.trim(),
+          'po_no': _poNo.text.trim(),
+          'notes': _notes.text.trim(),
+          'items': [
+            for (final item in items)
+              {
+                'description': item.description,
+                'quantity': item.quantity,
+                'rate': item.rate,
+                'gst_percent': item.gstPercent,
+              },
+          ],
+        },
+        result: result,
+      );
+
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invoice saved to phone.')),
+        const SnackBar(content: Text('Invoice saved to phone + My Created Documents.')),
       );
       await _openResult(result);
     } catch (e) {
@@ -611,10 +718,12 @@ class LetterMakerScreen extends StatefulWidget {
     super.key,
     required this.company,
     required this.template,
+    this.existing,
   });
 
   final Map<String, dynamic> company;
   final LetterTemplate template;
+  final Map<String, dynamic>? existing;
 
   @override
   State<LetterMakerScreen> createState() => _LetterMakerScreenState();
@@ -622,6 +731,8 @@ class LetterMakerScreen extends StatefulWidget {
 
 class _LetterMakerScreenState extends State<LetterMakerScreen> {
   final _service = DocumentMakerPdfService();
+  final _history = CreatedDocumentService();
+  String? _recordId;
 
   final _to = TextEditingController();
   final _subject = TextEditingController();
@@ -635,6 +746,25 @@ class _LetterMakerScreenState extends State<LetterMakerScreen> {
   void initState() {
     super.initState();
     _applyTemplate();
+    _hydrateExisting();
+  }
+
+  void _hydrateExisting() {
+    final existing = widget.existing;
+    if (existing == null) return;
+
+    _recordId = existing['id']?.toString();
+
+    final data = existing['source_data'] is Map
+        ? Map<String, dynamic>.from(existing['source_data'] as Map)
+        : <String, dynamic>{};
+
+    _to.text = data['to']?.toString() ?? '';
+    _reference.text = data['reference']?.toString() ?? '';
+    _subject.text =
+        data['subject']?.toString() ?? _subject.text;
+    _place.text = data['place']?.toString() ?? '';
+    _body.text = data['body']?.toString() ?? _body.text;
   }
 
   void _applyTemplate() {
@@ -738,10 +868,26 @@ class _LetterMakerScreenState extends State<LetterMakerScreen> {
         place: _place.text.trim(),
       );
 
+      _recordId = await _history.saveGenerated(
+        existingId: _recordId,
+        companyId: widget.company['id'].toString(),
+        documentType: widget.template.name,
+        title: _title,
+        sourceData: {
+          'template': widget.template.name,
+          'to': _to.text.trim(),
+          'reference': _reference.text.trim(),
+          'subject': _subject.text.trim(),
+          'place': _place.text.trim(),
+          'body': _body.text.trim(),
+        },
+        result: result,
+      );
+
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$_title saved to phone.')),
+        SnackBar(content: Text('$_title saved to phone + My Created Documents.')),
       );
 
       await showGeneratedPdfPreview(
@@ -833,6 +979,226 @@ class _LetterMakerScreenState extends State<LetterMakerScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class CreatedDocumentsHistoryScreen extends StatefulWidget {
+  const CreatedDocumentsHistoryScreen({
+    super.key,
+    required this.company,
+  });
+
+  final Map<String, dynamic> company;
+
+  @override
+  State<CreatedDocumentsHistoryScreen> createState() =>
+      _CreatedDocumentsHistoryScreenState();
+}
+
+class _CreatedDocumentsHistoryScreenState
+    extends State<CreatedDocumentsHistoryScreen> {
+  final _service = CreatedDocumentService();
+
+  bool _loading = true;
+  List<Map<String, dynamic>> _documents = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (mounted) setState(() => _loading = true);
+
+    try {
+      _documents = await _service.list(
+        widget.company['id'].toString(),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  LetterTemplate _templateFor(Map<String, dynamic> document) {
+    final data = document['source_data'] is Map
+        ? Map<String, dynamic>.from(
+            document['source_data'] as Map,
+          )
+        : <String, dynamic>{};
+
+    final name =
+        data['template']?.toString() ??
+        document['document_type']?.toString();
+
+    return LetterTemplate.values.firstWhere(
+      (value) => value.name == name,
+      orElse: () => LetterTemplate.covering,
+    );
+  }
+
+  Future<void> _edit(Map<String, dynamic> document) async {
+    final type = document['document_type']?.toString();
+
+    if (type == 'invoice') {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => InvoiceMakerScreen(
+            company: widget.company,
+            existing: document,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => LetterMakerScreen(
+            company: widget.company,
+            template: _templateFor(document),
+            existing: document,
+          ),
+        ),
+      );
+    }
+
+    await _load();
+  }
+
+  Future<void> _delete(Map<String, dynamic> document) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove from history?'),
+        content: const Text(
+          'This removes the editable history record. '
+          'A PDF already saved on the phone is not deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    await _service.delete(document['id'].toString());
+    await _load();
+  }
+
+  String _updated(dynamic raw) {
+    final value = DateTime.tryParse(raw?.toString() ?? '');
+    if (value == null) return 'Updated recently';
+
+    return 'Updated ${DateFormat('dd MMM yyyy, hh:mm a').format(value.toLocal())}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('My Created Documents'),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: _loading
+            ? const ListView(
+                children: [
+                  SizedBox(height: 220),
+                  Center(child: CircularProgressIndicator()),
+                ],
+              )
+            : _documents.isEmpty
+                ? const ListView(
+                    padding: EdgeInsets.all(24),
+                    children: [
+                      SizedBox(height: 120),
+                      Icon(
+                        Icons.folder_open_outlined,
+                        size: 56,
+                        color: TenderColors.muted,
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        'No created documents yet.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'Create an invoice, bid letter or certificate. '
+                        'Its editable data will appear here.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: TenderColors.muted,
+                        ),
+                      ),
+                    ],
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _documents.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final document = _documents[index];
+
+                      return Card(
+                        child: ListTile(
+                          onTap: () => _edit(document),
+                          leading: const CircleAvatar(
+                            backgroundColor: Color(0xFFEFF7FF),
+                            foregroundColor: TenderColors.blue,
+                            child: Icon(Icons.edit_document),
+                          ),
+                          title: Text(
+                            document['title']?.toString() ??
+                                'Created Document',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${document['file_name'] ?? 'PDF'}\\n'
+                            '${_updated(document['updated_at'])}',
+                          ),
+                          isThreeLine: true,
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (value) {
+                              if (value == 'edit') {
+                                _edit(document);
+                              } else if (value == 'delete') {
+                                _delete(document);
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Edit & Regenerate'),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Remove from History'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
       ),
     );
   }
