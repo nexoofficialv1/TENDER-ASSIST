@@ -16,21 +16,32 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  int _documentsRefreshToken = 0;
 
-  void _openTab(int index) => setState(() => _index = index);
+  void _openTab(int index) {
+    setState(() {
+      _index = index;
+      if (index == 2) {
+        _documentsRefreshToken++;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
       DashboardScreen(onOpenTab: _openTab),
       const TendersScreen(),
-      const DocumentsScreen(),
+      DocumentsScreen(refreshToken: _documentsRefreshToken),
       const MyBidsScreen(),
       ProfileScreen(onOpenTab: _openTab),
     ];
 
     return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
+      body: IndexedStack(
+        index: _index,
+        children: pages,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: _openTab,
@@ -42,7 +53,10 @@ class _AppShellState extends State<AppShell> {
             selectedIcon: Icon(Icons.home),
             label: 'Home',
           ),
-          NavigationDestination(icon: Icon(Icons.search), label: 'Tenders'),
+          NavigationDestination(
+            icon: Icon(Icons.search),
+            label: 'Tenders',
+          ),
           NavigationDestination(
             icon: Icon(Icons.folder_outlined),
             selectedIcon: Icon(Icons.folder),

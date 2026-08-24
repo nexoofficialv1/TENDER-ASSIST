@@ -9,7 +9,12 @@ import '../theme.dart';
 import 'company_profile_screen.dart';
 
 class DocumentsScreen extends StatefulWidget {
-  const DocumentsScreen({super.key});
+  const DocumentsScreen({
+    super.key,
+    this.refreshToken = 0,
+  });
+
+  final int refreshToken;
 
   static const docs = <(String, String)>[
     ('PAN Card', 'Core identity / tax'),
@@ -45,11 +50,21 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant DocumentsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
     if (mounted) setState(() => _loading = true);
+
     try {
       final companies =
           await supabase.from('companies').select('id,legal_name').limit(1);
+
       if (companies.isEmpty) {
         _companyId = null;
         _companyName = null;
@@ -70,13 +85,14 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           .eq('company_id', _companyId!)
           .order('created_at', ascending: false);
 
-      final map = <String, Map<String, dynamic>>{};
+      final mapped = <String, Map<String, dynamic>>{};
       for (final raw in rows) {
         final row = Map<String, dynamic>.from(raw);
         final type = row['document_type']?.toString() ?? '';
-        map.putIfAbsent(type, () => row);
+        mapped.putIfAbsent(type, () => row);
       }
-      _latestByType = map;
+
+      _latestByType = mapped;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -88,7 +104,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
-  String _safe(String s) => s
+  String _safe(String value) => value
       .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
       .replaceAll(RegExp(r'_+'), '_');
 
@@ -106,26 +122,45 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => const CompanyProfileScreen()),
     );
-    if (changed == true) await _load();
+
+    if (changed == true || mounted) {
+      await _load();
+    }
   }
 
   Future<void> _pickAndUpload(String documentType) async {
     if (_companyId == null) {
-      await _setupCompany();
-      if (_companyId == null) return;
+      await _load();
+      if (_companyId == null) {
+        await _setupCompany();
+        if (_companyId == null) return;
+      }
     }
 
     final picked = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
     );
+
     if (picked == null) return;
 
     final localPath = picked.path;
     if (localPath == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Selected file path is unavailable')),
+          const SnackBar(
+            content: Text('Selected file path is unavailable.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final user = supabase.auth.currentUser;
+    if (user == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please sign in first.')),
         );
       }
       return;
@@ -133,10 +168,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
     final fileSize = await picked.length();
 
-    final user = supabase.auth.currentUser;
-    if (user == null) return;
+    if (mounted) setState(() => _uploadingType = documentType);
 
-    setState(() => _uploadingType = documentType);
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final storagePath =
         '${_companyId!}/${_safe(documentType)}/${stamp}_${_safe(picked.name)}';
@@ -165,11 +198,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       }
 
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$documentType uploaded. Verification is pending.'),
+          content: Text(
+            '$documentType uploaded successfully. Verification pending.',
+          ),
         ),
       );
+
       await _load();
     } catch (e) {
       if (mounted) {
@@ -182,16 +219,98 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
-  Widget _chip(String status) {
-    final label = switch (status) {
-      'verified' => 'Verified',
-      'processing' => 'Processing',
-      'needs_review' => 'Review',
-      'rejected' => 'Rejected',
-      'expired' => 'Expired',
-      _ => 'Pending',
-    };
-    return Chip(label: Text(label, style: const TextStyle(fontSize: 10)));
+  String _statusLabel(String status) => switch (status) {
+        'verified' => 'Verified',
+        'processing' => 'Processing',
+        'needs_review' => 'Review',
+        'rejected' => 'Rejected',
+        'expired' => 'Expired',
+        _ => 'Pending',
+      };
+
+  Color _statusColor(String status) => switch (status) {
+        'verified' => const Color(0xFF188A62),
+        'rejected' || 'expired' => const Color(0xFFBF3B3B),
+        'needs_review' => TenderColors.orange,
+        _ => TenderColors.blue,
+      };
+
+  Widget _documentCard((String, String) item) {
+    final latest = _latestByType[item.$1];
+    final status = latest?['verification_status']?.toString() ?? 'pending';
+    final busy = _uploadingType == item.$1;
+    final uploaded = latest != null;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const CircleAvatar(
+              backgroundColor: Color(0xFFF0F6FF),
+              foregroundColor: TenderColors.blue,
+              child: Icon(Icons.description_outlined),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.$1,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    uploaded
+                        ? latest['original_name']?.toString() ?? item.$2
+                        : item.$2,
+                    style: const TextStyle(
+                      color: TenderColors.muted,
+                      fontSize: 12,
+                      height: 1.3,
+                    ),
+                  ),
+                  if (uploaded) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      _statusLabel(status),
+                      style: TextStyle(
+                        color: _statusColor(status),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            busy
+                ? const SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  )
+                : FilledButton.tonalIcon(
+                    onPressed: () => _pickAndUpload(item.$1),
+                    icon: Icon(
+                      uploaded
+                          ? Icons.sync_outlined
+                          : Icons.upload_file_outlined,
+                      size: 17,
+                    ),
+                    label: Text(uploaded ? 'Replace' : 'Upload'),
+                  ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -199,6 +318,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final verified = _latestByType.values
         .where((e) => e['verification_status'] == 'verified')
         .length;
+
     final readiness =
         (verified / DocumentsScreen.docs.length * 100).round().clamp(0, 100);
 
@@ -208,31 +328,51 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
           children: [
-            const Text(
-              'My Documents',
-              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'My Documents',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _loading ? null : _load,
+                  tooltip: 'Refresh',
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 6),
             Text(
               _companyId == null
-                  ? 'প্রথমে Company Profile তৈরি করুন। তারপর নিচের document-এ tap করে PDF/JPG/PNG upload করুন.'
-                  : '${_companyName ?? 'Company'} • Document Vault',
-              style: const TextStyle(color: TenderColors.muted, height: 1.4),
+                  ? 'Company profile load হয়নি। Refresh করুন অথবা profile setup করুন.'
+                  : '${_companyName ?? 'Company'} • Private Document Vault',
+              style: const TextStyle(
+                color: TenderColors.muted,
+                height: 1.4,
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             if (_companyId == null)
               Card(
                 child: ListTile(
-                  leading:
-                      const Icon(Icons.business_outlined, color: TenderColors.blue),
+                  onTap: _setupCompany,
+                  leading: const Icon(
+                    Icons.business_outlined,
+                    color: TenderColors.blue,
+                  ),
                   title: const Text(
-                    'Set up Company Profile',
+                    'Set up / Reload Company Profile',
                     style: TextStyle(fontWeight: FontWeight.w900),
                   ),
-                  subtitle:
-                      const Text('Document upload requires a company profile.'),
+                  subtitle: const Text(
+                    'A company profile is required for document upload.',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: _setupCompany,
                 ),
               ),
             Container(
@@ -246,8 +386,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 children: [
                   const CircleAvatar(
                     backgroundColor: Color(0xFFE8FBF9),
-                    child:
-                        Icon(Icons.fact_check_outlined, color: TenderColors.teal),
+                    foregroundColor: TenderColors.teal,
+                    child: Icon(Icons.fact_check_outlined),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -256,16 +396,18 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                       children: [
                         Text(
                           'Document Readiness: $readiness%',
-                          style: const TextStyle(fontWeight: FontWeight.w900),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           _companyId == null
-                              ? 'Create company profile to activate uploads.'
-                              : 'Tap any document below to upload or update it.',
+                              ? 'Load company profile to activate Upload.'
+                              : 'Use Upload / Replace beside each document.',
                           style: const TextStyle(
-                            fontSize: 12,
                             color: TenderColors.muted,
+                            fontSize: 12,
                           ),
                         ),
                       ],
@@ -273,47 +415,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                   ),
                   if (_loading)
                     const SizedBox(
-                      width: 18,
-                      height: 18,
+                      width: 19,
+                      height: 19,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
-            ...DocumentsScreen.docs.map((item) {
-              final latest = _latestByType[item.$1];
-              final status =
-                  latest?['verification_status']?.toString() ?? 'pending';
-              final busy = _uploadingType == item.$1;
-              return Card(
-                child: ListTile(
-                  enabled: !busy,
-                  onTap: busy ? null : () => _pickAndUpload(item.$1),
-                  leading: const Icon(
-                    Icons.description_outlined,
-                    color: TenderColors.blue,
-                  ),
-                  title: Text(
-                    item.$1,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: Text(
-                    latest == null
-                        ? '${item.$2}\nTap to upload'
-                        : '${latest['original_name'] ?? item.$2}\nTap to upload newer file',
-                  ),
-                  isThreeLine: true,
-                  trailing: busy
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : _chip(status),
-                ),
-              );
-            }),
+            ...DocumentsScreen.docs.map(_documentCard),
           ],
         ),
       ),
