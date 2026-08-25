@@ -129,11 +129,13 @@ jobs:
 
           if 'val tenderAssistKeystoreProperties' not in t:
               prelude = (
-                  'val tenderAssistKeystoreProperties = java.util.Properties()\n'
+                  'import java.util.Properties\n'
+                  'import java.io.FileInputStream\n\n'
+                  'val tenderAssistKeystoreProperties = Properties()\n'
                   'val tenderAssistKeystorePropertiesFile = rootProject.file("key.properties")\n'
                   'if (tenderAssistKeystorePropertiesFile.exists()) {\n'
                   '    tenderAssistKeystoreProperties.load(\n'
-                  '        java.io.FileInputStream(tenderAssistKeystorePropertiesFile)\n'
+                  '        FileInputStream(tenderAssistKeystorePropertiesFile)\n'
                   '    )\n'
                   '}\n\n'
               )
