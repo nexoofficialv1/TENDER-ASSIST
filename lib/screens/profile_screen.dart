@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../main.dart';
+import '../services/direct_upi_payment_service.dart';
+import '../services/entitlement_service.dart';
 import '../theme.dart';
 import 'company_profile_screen.dart';
 import 'eligibility_screen.dart';
+import 'legal_screen.dart';
 import 'document_maker_screen.dart';
+import 'direct_upi_admin_screen.dart';
+import 'subscription_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, this.onOpenTab});
@@ -19,6 +24,8 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _paymentService = DirectUpiPaymentService();
+  final _entitlementService = EntitlementService();
   bool _busy = false;
   String? _message;
 
@@ -65,6 +72,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() => _message = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openSubscription() async {
+    try {
+      final entitlement = await _entitlementService.fetchMyEntitlement();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SubscriptionScreen(
+            entitlement: entitlement,
+            onRefresh: () async {},
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open subscription: $e')),
+        );
+      }
     }
   }
 
@@ -159,6 +187,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => const DocumentMakerScreen(),
+                ),
+              ),
+            ),
+            _RoadmapTile(
+              icon: Icons.workspace_premium_outlined,
+              title: 'Subscription & UPI Payment',
+              subtitle: '14-day trial • ₹999 monthly • yearly launch offer',
+              onTap: _openSubscription,
+            ),
+            FutureBuilder<bool>(
+              future: _paymentService.isAdmin(),
+              builder: (context, snapshot) {
+                if (snapshot.data != true) return const SizedBox.shrink();
+                return _RoadmapTile(
+                  icon: Icons.admin_panel_settings_outlined,
+                  title: 'Payment Admin',
+                  subtitle: 'Set UPI ID and approve submitted UTR payments',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const DirectUpiAdminScreen(),
+                    ),
+                  ),
+                );
+              },
+            ),
+            _RoadmapTile(
+              icon: Icons.policy_outlined,
+              title: 'Privacy & Terms',
+              subtitle: 'Privacy, tender disclaimer, subscription and data deletion',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const LegalScreen(),
                 ),
               ),
             ),

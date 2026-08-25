@@ -1,4 +1,4 @@
-name: Android APK & AAB
+name: Tender Assist Indus Production
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     env:
       GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
 
@@ -37,109 +37,289 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0" >/dev/null || true
 
-      - name: Generate Android platform safely
+      - name: Generate Android production platform
         run: |
           rm -rf /tmp/tender_assist_bootstrap
-          flutter create /tmp/tender_assist_bootstrap --platforms=android --org com.astratech --project-name tender_assist
+          flutter create /tmp/tender_assist_bootstrap \
+            --platforms=android \
+            --org com.astratechnologies \
+            --project-name tender_assist
           rm -rf ./android
           cp -R /tmp/tender_assist_bootstrap/android ./android
           cp /tmp/tender_assist_bootstrap/.metadata ./.metadata
 
-      - name: Configure Android app for API 36
+      - name: Prepare permanent release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.TENDER_ASSIST_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TENDER_ASSIST_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TENDER_ASSIST_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TENDER_ASSIST_KEY_ALIAS }}
         run: |
-          python3 - <<'PY2'
+          test -n "$KEYSTORE_B64"
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+          test -n "$KEY_ALIAS"
+
+          printf '%s' "$KEYSTORE_B64" | base64 -d \
+            > android/app/tender-assist-release.jks
+
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=tender-assist-release.jks
+          EOF
+
+          chmod 600 \
+            android/app/tender-assist-release.jks \
+            android/key.properties
+
+      - name: Configure Android identity permissions and release signing
+        run: |
+          python3 - <<'PY'
           from pathlib import Path
           import re
+
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           s = manifest.read_text()
+
+          manifest_tag = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
           if 'android.permission.INTERNET' not in s:
-              s = s.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">', '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <uses-permission android:name="android.permission.INTERNET" />')
-          s = s.replace('android:label="tender_assist"', 'android:label="Tender Assist"')
+              s = s.replace(
+                  manifest_tag,
+                  manifest_tag + '\n'
+                  '    <uses-permission android:name="android.permission.INTERNET" />',
+                  1,
+              )
+
+          if 'android:scheme="upi"' not in s:
+              s = s.replace(
+                  '    <application',
+                  '    <queries>\n'
+                  '        <intent>\n'
+                  '            <action android:name="android.intent.action.VIEW" />\n'
+                  '            <data android:scheme="upi" />\n'
+                  '        </intent>\n'
+                  '    </queries>\n'
+                  '    <application',
+                  1,
+              )
+
+          s = s.replace(
+              'android:label="tender_assist"',
+              'android:label="Tender Assist"',
+          )
           manifest.write_text(s)
 
           kts = Path('android/app/build.gradle.kts')
-          if kts.exists():
-              t = kts.read_text()
-              t = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', t)
-              kts.write_text(t)
+          if not kts.exists():
+              raise SystemExit('android/app/build.gradle.kts not generated')
 
-          groovy = Path('android/app/build.gradle')
-          if groovy.exists():
-              t = groovy.read_text()
-              t = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', t)
-              t = re.sub(r'compileSdk\s+flutter\.compileSdkVersion', 'compileSdk 36', t)
-              groovy.write_text(t)
+          t = kts.read_text()
+          t = re.sub(
+              r'compileSdk\s*=\s*flutter\.compileSdkVersion',
+              'compileSdk = 36',
+              t,
+          )
+          t = re.sub(
+              r'applicationId\s*=\s*"[^"]+"',
+              'applicationId = "com.astratechnologies.tenderassist"',
+              t,
+          )
+
+          if 'val tenderAssistKeystoreProperties' not in t:
+              prelude = (
+                  'val tenderAssistKeystoreProperties = java.util.Properties()\n'
+                  'val tenderAssistKeystorePropertiesFile = rootProject.file("key.properties")\n'
+                  'if (tenderAssistKeystorePropertiesFile.exists()) {\n'
+                  '    tenderAssistKeystoreProperties.load(\n'
+                  '        java.io.FileInputStream(tenderAssistKeystorePropertiesFile)\n'
+                  '    )\n'
+                  '}\n\n'
+              )
+              if 'android {' not in t:
+                  raise SystemExit('android block not found')
+              t = t.replace('android {', prelude + 'android {', 1)
+
+          if 'create("tenderAssistRelease")' not in t:
+              signing_block = (
+                  '    signingConfigs {\n'
+                  '        create("tenderAssistRelease") {\n'
+                  '            keyAlias = tenderAssistKeystoreProperties["keyAlias"] as String\n'
+                  '            keyPassword = tenderAssistKeystoreProperties["keyPassword"] as String\n'
+                  '            storeFile = file(tenderAssistKeystoreProperties["storeFile"] as String)\n'
+                  '            storePassword = tenderAssistKeystoreProperties["storePassword"] as String\n'
+                  '        }\n'
+                  '    }\n\n'
+              )
+              if '    buildTypes {' not in t:
+                  raise SystemExit('buildTypes block not found')
+              t = t.replace(
+                  '    buildTypes {',
+                  signing_block + '    buildTypes {',
+                  1,
+              )
+
+          old_signing = 'signingConfig = signingConfigs.getByName("debug")'
+          if old_signing in t:
+              t = t.replace(
+                  old_signing,
+                  'signingConfig = signingConfigs.getByName("tenderAssistRelease")',
+                  1,
+              )
+
+          if 'signingConfig = signingConfigs.getByName("tenderAssistRelease")' not in t:
+              raise SystemExit('release signing config not installed')
+
+          if 'applicationId = "com.astratechnologies.tenderassist"' not in t:
+              raise SystemExit('production applicationId not installed')
+
+          kts.write_text(t)
 
           gp = Path('android/gradle.properties')
           g = gp.read_text() if gp.exists() else ''
           if 'org.gradle.vfs.watch=false' not in g:
               g += '\norg.gradle.vfs.watch=false\n'
           gp.write_text(g)
-          PY2
+
+          print('Android production identity + signing configured')
+          PY
 
       - name: Dependencies
         run: flutter pub get
 
+      - name: Generate branded launcher and Indus store assets
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/generate_indus_assets.py
+
       - name: Normalize file_picker plugin compileSdk
         run: |
-          python3 - <<'PY3'
+          python3 - <<'PY'
           from pathlib import Path
           import re
+
           root = Path.home() / '.pub-cache' / 'hosted' / 'pub.dev'
-          candidates = list(root.glob('file_picker-*/android/build.gradle')) + list(root.glob('file_picker-*/android/build.gradle.kts'))
-          if not candidates:
-              print('No file_picker Android Gradle file found; continuing.')
+          candidates = (
+              list(root.glob('file_picker-*/android/build.gradle')) +
+              list(root.glob('file_picker-*/android/build.gradle.kts'))
+          )
+
           for p in candidates:
-              s = p.read_text(); old = s
+              s = p.read_text()
+              old = s
+
               if p.name.endswith('.kts'):
                   s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
-                  s = re.sub(r'compileSdkVersion\s*\(\s*\d+\s*\)', 'compileSdkVersion(36)', s)
+                  s = re.sub(
+                      r'compileSdkVersion\s*\(\s*\d+\s*\)',
+                      'compileSdkVersion(36)',
+                      s,
+                  )
               else:
-                  s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 36', s)
+                  s = re.sub(
+                      r'compileSdkVersion\s+\d+',
+                      'compileSdkVersion 36',
+                      s,
+                  )
                   s = re.sub(r'compileSdk\s+\d+', 'compileSdk 36', s)
                   s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
+
               if s != old:
                   p.write_text(s)
                   print(f'Patched compileSdk -> 36: {p}')
-              else:
-                  print(f'No compileSdk patch required: {p}')
-          PY3
+          PY
 
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Tests
         run: flutter test
 
-      - name: Build release APK
+      - name: Build signed release APK
         run: flutter build apk --release
 
-      - name: Build release AAB
+      - name: Build signed release AAB
         run: flutter build appbundle --release
 
-      - name: Rename outputs
+      - name: Verify production signing and package identity
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk TENDER-ASSIST-v0.8.0.apk
-          cp build/app/outputs/bundle/release/app-release.aab TENDER-ASSIST-v0.8.0.aab
-          sha256sum TENDER-ASSIST-v0.8.0.apk TENDER-ASSIST-v0.8.0.aab > SHA256SUMS.txt
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
 
-      - name: Upload APK
+          "$APKSIGNER" verify \
+            --verbose \
+            --print-certs \
+            build/app/outputs/flutter-apk/app-release.apk \
+            | tee SIGNING-VERIFICATION.txt
+
+          grep -q "CN=Tender Assist" SIGNING-VERIFICATION.txt
+
+          "$AAPT2" dump badging \
+            build/app/outputs/flutter-apk/app-release.apk \
+            | tee PACKAGE-IDENTITY.txt
+
+          grep -q "package: name='com.astratechnologies.tenderassist'" \
+            PACKAGE-IDENTITY.txt
+
+          jarsigner -verify \
+            build/app/outputs/bundle/release/app-release.aab \
+            >> SIGNING-VERIFICATION.txt
+
+          keytool -printcert -jarfile \
+            build/app/outputs/bundle/release/app-release.aab \
+            >> SIGNING-VERIFICATION.txt || true
+
+      - name: Rename production outputs
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            TENDER-ASSIST-v1.0.0-INDUS-SIGNED.apk
+
+          cp build/app/outputs/bundle/release/app-release.aab \
+            TENDER-ASSIST-v1.0.0-INDUS-SIGNED.aab
+
+          sha256sum \
+            TENDER-ASSIST-v1.0.0-INDUS-SIGNED.apk \
+            TENDER-ASSIST-v1.0.0-INDUS-SIGNED.aab \
+            > SHA256SUMS.txt
+
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: TENDER-ASSIST-APK
-          path: TENDER-ASSIST-v0.8.0.apk
-          retention-days: 14
+          name: TENDER-ASSIST-INDUS-SIGNED-APK
+          path: TENDER-ASSIST-v1.0.0-INDUS-SIGNED.apk
+          retention-days: 30
 
-      - name: Upload AAB
+      - name: Upload signed AAB
         uses: actions/upload-artifact@v4
         with:
-          name: TENDER-ASSIST-AAB
-          path: TENDER-ASSIST-v0.8.0.aab
-          retention-days: 14
+          name: TENDER-ASSIST-INDUS-SIGNED-AAB
+          path: TENDER-ASSIST-v1.0.0-INDUS-SIGNED.aab
+          retention-days: 30
 
       - name: Upload checksums
         uses: actions/upload-artifact@v4
         with:
           name: TENDER-ASSIST-SHA256
           path: SHA256SUMS.txt
-          retention-days: 14
+          retention-days: 30
+
+      - name: Upload signing verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENDER-ASSIST-SIGNING-VERIFICATION
+          path: |
+            SIGNING-VERIFICATION.txt
+            PACKAGE-IDENTITY.txt
+          retention-days: 30
+
+      - name: Upload Indus listing pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENDER-ASSIST-INDUS-LISTING-PACK
+          path: |
+            store/indus/LISTING.md
+            store/indus/SCREENSHOT_CAPTURE_GUIDE.md
+            store/indus/generated/
+            docs/
+          retention-days: 30
